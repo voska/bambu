@@ -174,6 +174,11 @@ func Build(ix *Index, req Request) (*Configs, error) {
 			targets = []map[string]any{machine}
 		case has(process, k) || k == "curr_bed_type":
 			targets = []map[string]any{process}
+		case k == "nozzle_volume_type":
+			// Stock machine presets omit this printer option; Run also passes it as
+			// --nozzle-volume-type, without which Studio slices for a Standard nozzle.
+			machine[k] = []any{}
+			targets = []map[string]any{machine}
 		default:
 			return nil, errfmt.New(errfmt.ExitUsage, "unknown setting %q", k).
 				WithHint("use a Bambu Studio config key (e.g. wall_loops, sparse_infill_density, brim_type); nothing was sliced")
@@ -466,6 +471,13 @@ func Run(ctx context.Context, st *Studio, ix *Index, req Request) (*Summary, err
 	}
 	if len(colors) > 0 {
 		args = append(args, "--filament-colour", strings.Join(colors, ";"))
+	}
+	if flow, ok := cfgs.Machine["nozzle_volume_type"].([]any); ok && len(flow) > 0 {
+		vals := make([]string, len(flow))
+		for i, v := range flow {
+			vals[i] = str(v)
+		}
+		args = append(args, "--nozzle-volume-type", strings.Join(vals, ";"))
 	}
 	if len(tops) > 0 {
 		// the change the GUI's layer slider stores (CustomGCode::Info::from_json); MultiAsSingle: one extruder, AMS swaps
