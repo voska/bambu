@@ -136,6 +136,16 @@ func TestBuild(t *testing.T) {
 	if c.Presets["filament"] != "Bambu PLA Basic @BBL TP" {
 		t.Error(c.Presets)
 	}
+	if _, ok := c.Machine["nozzle_volume_type"]; ok {
+		t.Errorf("nozzle_volume_type only when requested: %v", c.Machine["nozzle_volume_type"])
+	}
+	c, err = Build(ix, req(r, "nozzle_volume_type=High Flow"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nv := c.Machine["nozzle_volume_type"].([]any); len(nv) != 1 || nv[0] != "High Flow" || !reflect.DeepEqual(c.Applied["nozzle_volume_type"], nv) {
+		t.Errorf("nozzle_volume_type routed to machine: %v %v", nv, c.Applied)
+	}
 }
 
 func TestBuildErrors(t *testing.T) {
@@ -243,6 +253,18 @@ func TestRunWithFakeStudio(t *testing.T) {
 	}
 	if len(sum.FilamentChanges) != 0 || sum.FilamentChanges == nil || !reflect.DeepEqual(sum.FilamentPresets, []string{"Bambu PLA Basic @BBL TP"}) {
 		t.Fatalf("%+v %+v", sum.FilamentChanges, sum.FilamentPresets)
+	}
+
+	if strings.Contains(readArgs(t), "--nozzle-volume-type") {
+		t.Fatal("nozzle volume type only when requested")
+	}
+	flow := rq
+	flow.Sets = []string{"nozzle_volume_type=High Flow"}
+	if _, err := Run(context.Background(), st, index(t), flow); err != nil {
+		t.Fatal(err)
+	}
+	if args := readArgs(t); !strings.Contains(args, "--nozzle-volume-type\nHigh Flow\n") {
+		t.Fatalf("Studio needs the explicit nozzle volume type:\n%s", args)
 	}
 
 	t.Setenv("FAKE_FAIL", "1")

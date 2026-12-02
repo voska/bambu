@@ -7,6 +7,7 @@ JSON field names and exit codes are part of the public API.
 ## [Unreleased]
 
 ### Added
+- `slice --set nozzle_volume_type="High Flow"` slices for a high-flow nozzle. Stock machine presets omit the key, and Bambu Studio's CLI slices for a Standard nozzle unless it is passed as `--nozzle-volume-type`, so `slice` now does both. The saved project and summary settings record the requested type. Without the override the Studio invocation is unchanged.
 - Multi-model `slice` keeps separate objects and stored orientation, using Studio's arrange with `--part-spacing` (default/minimum 3 mm). Batches must fit on one plate. Summaries add `models` and `part_spacing_mm`; `model` remains the first input.
 - X1C `start_line_clearance` preflight gate checks first-layer object lines and arcs against the front startup zones with a 1 mm margin. Collisions fail; unverified toolpaths fail in strict mode and send dry runs. Job JSON adds `first_layer_clearance` evidence.
 - `[print] timelapse` sets the recording default (on when omitted). `print send --no-timelapse` opts out for one print; the existing `--timelapse` explicitly opts in.
