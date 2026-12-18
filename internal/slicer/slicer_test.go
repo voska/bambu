@@ -277,7 +277,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 process="${settings#*;}"
-if [ "$arrange" = 1 ] && grep -q '"enable_support": "1"' "$process"; then
+if [ "$arrange" = 1 ] && { [ "$FAKE_EMPTY_PLATE" = 1 ] || grep -q '"enable_support": "1"' "$process"; }; then
   echo '{"return_code": -50, "error_string": "One of the plate is empty or has no object fully inside it."}' > "$out/result.json"
   exit 206
 fi
