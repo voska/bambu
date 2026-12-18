@@ -328,16 +328,22 @@ func TestRunPlacesSupportedPartThatFillsThePlate(t *testing.T) {
 	}
 
 	// Without supports the same failure is reported as it is.
-	_ = os.Remove(os.Getenv("FAKE_ARGS"))
-	t.Setenv("FAKE_3MF", filepath.Join(dir, "missing"))
+	if err := os.Remove(os.Getenv("FAKE_ARGS")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_EMPTY_PLATE", "1")
 	r.ProcessOverrides = nil
 	plain := req(r)
 	plain.Models, plain.Name, plain.OutDir, plain.WorkDir = []string{model}, "part-p", filepath.Join(dir, "out"), filepath.Join(dir, "work-p")
-	if _, err := Run(context.Background(), st, index(t), plain); errfmt.As(err).Code != errfmt.ExitSliceFailed {
-		t.Fatalf("a failed slice without supports stays a failure: %v", err)
+	_, err = Run(context.Background(), st, index(t), plain)
+	if err == nil {
+		t.Fatal("expected an empty plate error without supports")
 	}
-	if calls := strings.Split(strings.TrimSpace(readArgs(t)), "\n"); len(calls) != 1 {
-		t.Fatalf("no placement pass without supports:\n%s", strings.Join(calls, "\n"))
+	if e := errfmt.As(err); e.Code != errfmt.ExitSliceFailed || e.Data["return_code"] != -50 {
+		t.Fatalf("want slice failure with return_code -50, got exit %d and data %v", e.Code, e.Data)
+	}
+	if args := readArgs(t); strings.Count(args, "\n") != 1 {
+		t.Fatalf("want one Studio call without supports:\n%s", args)
 	}
 }
 
