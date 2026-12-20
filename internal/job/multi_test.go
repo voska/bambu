@@ -20,6 +20,9 @@ func inspectRecorded(t *testing.T, name string) *Job {
 
 func TestInspectTwoFilaments(t *testing.T) {
 	j := inspectRecorded(t, "two_filament")
+	if j.ObjectFilaments != nil {
+		t.Fatalf("height change treated as object assignments: %v", j.ObjectFilaments)
+	}
 	if len(j.Filaments) != 2 || j.Filaments[0].FilamentID != "GFL99" || j.Filaments[1].FilamentID != "GFA01" || j.Filaments[1].Index != 1 {
 		t.Fatalf("filaments: %+v", j.Filaments)
 	}

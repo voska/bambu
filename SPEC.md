@@ -14,7 +14,7 @@ In v0.1:
 - Preflight safety gates.
 - LAN send: implicit FTPS upload, read-back MD5, then the MQTT `project_file` command.
 - Pause / resume / stop. `resume` succeeds only once the printer reports RUNNING.
-- Two-filament jobs: a layer-height colour change that the AMS performs from the G-code, one `--slot` per filament.
+- Multi-filament jobs with automatic AMS changes by object or layer height and one `--slot` per filament.
 - `filament load`: a remote AMS colour change while paused (the manual route when the second colour isn't in the job).
 - `ams set`: record a human-identified, non-RFID spool's metadata while idle, with verified read-back.
 - Status, and a streaming `status --watch`.
@@ -24,7 +24,7 @@ In v0.1:
 
 Out of scope for v0.1:
 - Cloud API and Bambu Connect.
-- Per-object or painted multi-colour slicing: `slice` makes multi-filament jobs only from layer-height changes.
+- Painting multiple colours onto a single object.
 - The P1/A1 camera, which uses the port-6000 JPEG protocol: a clear error for now.
 - Changing persistent printer settings other than AMS spool metadata: no xcam/AI toggles, network configuration, or direct temperature controls. The chamber light is an explicit, verified control.
 - OrcaSlicer (see §8).
@@ -50,7 +50,7 @@ Top-level verbs are kept for the high-frequency, single-purpose actions an opera
 
 ```
 bambu status [--watch]                       # read-only; --watch streams NDJSON until Ctrl-C
-bambu slice <model>... --recipe R [--part-spacing 3] [--filament PRESET] [--set k=v]... [--name N] [--out DIR] [--auto-orient]
+bambu slice <model>... --recipe R [--part-spacing 3] [--filament PRESET --color RRGGBB]... [--object-filament I,J,... | --filament-change-z Z] [--set k=v]... [--name N] [--out DIR] [--auto-orient]
 bambu preflight <file.gcode.3mf> --slot S [--slot S2]... [--no-ftp]
 bambu print send <file.gcode.3mf> --slot S [--slot S2]... (--dry-run | --confirm) [--timelapse | --no-timelapse] [--wait 180s]
 bambu print pause|stop --confirm
@@ -271,7 +271,13 @@ Resources are the first of `../Resources`, `../resources`, `../share/BambuStudio
   `enable_support` off (`--arrange 1 ... --export-3mf placed.3mf <model>`), then slice `placed.3mf` with the original
   presets, `--arrange 0` and `--orient 0`, and add a note to the summary. Any other failure is reported as it is.
 - Two or more filaments: `--load-filaments "f.json;f_2.json"`, `--filament-colour "#RRGGBB;#RRGGBB"` (Studio sizes the
-  purge from the colours) and `--load-custom-gcodes c.json` holding
+  purge from the colours).
+- `--object-filament=1,1,2` assigns 1-based preset indices in model order. Use at least two filaments, each at least
+  once. Pass `--load-filament-ids`, `--allow-multicolor-oneplate` and colours during arrangement so Studio writes
+  each object's `extruder`. Verify each object’s extrusion tool against `slice_info.config` and the requested
+  colours and assignments before publishing. Exit 11 for unverifiable results. The slice summary's optional
+  `object_filaments` follows `models`. The inspected job's `object_filaments` follows its plate `objects`.
+- The mutually exclusive height mode uses `--load-custom-gcodes c.json` holding
   `{"mode":"MultiAsSingle","gcodes":[{"type":"ToolChange","print_z":<first layer top above Z>,"extruder":2,"color":"#RRGGBB","extra":""}]}`,
   the change the GUI's layer slider stores. Studio drops a ToolChange silently when the mode doesn't fit, so `slice`
   reads the `T<n>` changes back from the G-code and exits 11 (nothing in `<out>`) unless they match.
@@ -329,6 +335,7 @@ shows both sources, and confirmed sends also warn on stderr before uploading.
 | | | nozzle_type: material differs |
 | bed_type | 3MF plate ≠ configured plate | |
 | tray | slot empty, material unset, or type ≠ file type | filament_id differs (e.g. GFA01 vs GFA00) |
+| filament_color | per-object jobs in strict mode if slot RGB is missing or differs | same condition without strict mode |
 | filament_amount | remain_g < used_g × 1.15 + 5 | remaining unknown |
 | nozzle_temp | outside filament range | |
 | | tray to nozzle_temp run once per filament against its own slot; rows carry `"filament": N` on multi-filament jobs | |

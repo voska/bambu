@@ -87,6 +87,7 @@ type Job struct {
 	Layers          int              `json:"layers"`
 	Settings        map[string]any   `json:"settings"`
 	Objects         []string         `json:"objects"`
+	ObjectFilaments []int            `json:"object_filaments,omitempty"` // 1-based, in plate object order when each object has a single filament
 }
 
 type sliceInfo struct {
@@ -97,6 +98,7 @@ type sliceInfo struct {
 		} `xml:"metadata"`
 		Objects []struct {
 			Name string `xml:"name,attr"`
+			ID   string `xml:"identify_id,attr"`
 		} `xml:"object"`
 		Filaments []struct {
 			ID     string `xml:"id,attr"`
@@ -163,7 +165,8 @@ func Inspect(path string, plate int) (*Job, error) {
 		j.TotalTime = strings.TrimSpace(m[1])
 	}
 	j.FilamentChanges = FilamentChanges(gcode)
-	j.FirstLayer = FirstLayerClearance(gcode)
+	clearance, tools := inspectToolpaths(gcode)
+	j.FirstLayer = clearance
 
 	ps := map[string]any{}
 	if b, ok := read("Metadata/project_settings.config"); ok {
@@ -184,8 +187,20 @@ func Inspect(path string, plate int) (*Job, error) {
 		f, _ := strconv.ParseFloat(meta["prediction"], 64)
 		j.PredictionS = int(f)
 		j.WeightG, _ = strconv.ParseFloat(meta["weight"], 64)
+		distinctTools := false
 		for _, o := range p.Objects {
 			j.Objects = append(j.Objects, o.Name)
+			id, err := strconv.Atoi(o.ID)
+			if err == nil && tools[id] > 0 {
+				j.ObjectFilaments = append(j.ObjectFilaments, tools[id])
+				if tools[id] != j.ObjectFilaments[0] {
+					distinctTools = true
+				}
+				delete(tools, id)
+			}
+		}
+		if !distinctTools || len(tools) != 0 || len(j.ObjectFilaments) != len(p.Objects) {
+			j.ObjectFilaments = nil
 		}
 		for _, fl := range p.Filaments {
 			id, _ := strconv.Atoi(fl.ID)
@@ -283,7 +298,7 @@ func filamentSetting(ps map[string]any, key string, i int) string {
 }
 
 // FilamentChanges lists the AMS filament changes inside the printed layers. Before layer 1 the start G-code loads the
-// first filament (T0) and runs T1000/T1100 macros; T255 at the end unloads. Only T0..T254 after a layer marker count.
+// initial filament and runs T1000/T1100 macros; T255 at the end unloads. Only T0..T254 after a layer marker count.
 func FilamentChanges(gcode []byte) []FilamentChange {
 	out := []FilamentChange{}
 	layer, z := 0, 0.0

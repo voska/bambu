@@ -115,9 +115,26 @@ X18–240 / Y0–12 and the X0–18 / Y0–28 corner, with a 1 mm margin. Collis
 Missing or unsupported toolpaths report NOT VERIFIED and fail with `--strict` or
 `print send --dry-run`. Travel and startup extrusion are excluded.
 
-### Two colours
+### One colour per object
 
-A two-filament job changes colour at a layer height, and the AMS swaps by itself: no pause, nobody at the printer.
+`--object-filament` takes one index per input model. Index 1 selects the first
+`--filament` and its `--color`. For example, print two red clips and a yellow cap
+on the same plate with red in A1 and yellow in A3.
+
+```bash
+bambu slice clip.stl clip.stl cap.stl --recipe prototype-pla --name batch \
+  --filament "Generic PLA" --color F72323 --filament "Generic PLA" --color F4EE2A \
+  --object-filament=1,1,2
+bambu print send batch.gcode.3mf --slot A1 --slot A3 --strict --dry-run
+```
+
+- Use one object per file and assign every listed filament. The summary's `object_filaments` follows `models` in input order.
+- Pass one `--slot` per filament in preset order, even when several objects use it. Use the colours reported by `bambu status`. A missing or mismatched slot colour fails strict preflight and warns otherwise.
+- The AMS can swap several times per layer. Check the time and purge weight before printing. `slice` checks each object's tool in the G-code and exits 11 if it can't verify the assignment.
+
+### Change colour by height
+
+Use `--filament-change-z` on its own without `--object-filament`. The AMS swaps automatically.
 
 ```bash
 bambu slice sign.3mf --recipe prototype-pla \

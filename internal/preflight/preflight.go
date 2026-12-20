@@ -157,7 +157,7 @@ func Run(in Input) Result {
 		if grams, ok := in.Remaining[in.TrayIDs[n]]; ok {
 			estimate = &grams
 		}
-		fg := filamentGates(s, need, in.TrayIDs[n], in.Strict, estimate)
+		fg := filamentGates(s, need, in.TrayIDs[n], in.Strict, len(j.ObjectFilaments) > 0, estimate)
 		if len(needs) > 1 {
 			for i := range fg {
 				fg[i].Filament = n + 1
@@ -199,7 +199,7 @@ func Run(in Input) Result {
 }
 
 // filamentGates checks one job filament against the AMS tray mapped to it.
-func filamentGates(s printer.Status, need job.Filament, trayID int, strict bool, estimate *float64) gates {
+func filamentGates(s printer.Status, need job.Filament, trayID int, strict, objectColors bool, estimate *float64) gates {
 	var g gates
 	label := printer.TrayLabel(trayID)
 	var tray *printer.Tray
@@ -246,6 +246,15 @@ func filamentGates(s printer.Status, need job.Filament, trayID int, strict bool,
 	g.add("filament_profile", tray.FilamentID == need.FilamentID, Warn,
 		fmt.Sprintf("slot %s filament_id=%s (%s) file=%s", label, orNone(tray.FilamentID), orNone(tray.Name), orNone(need.FilamentID)),
 		"a different product than sliced for; re-slice with --filament to match, or accept")
+	if objectColors {
+		mismatch := Warn
+		if strict {
+			mismatch = Fail
+		}
+		g.add("filament_color", tray.Color != "" && strings.EqualFold(tray.Color, need.Color), mismatch,
+			fmt.Sprintf("slot %s=%s file=%s", label, orNone(tray.Color), orNone(need.Color)),
+			"match --slot to the sliced colour or re-slice with the loaded spool colour")
+	}
 	required := need.UsedG*1.15 + 5
 	if estimate != nil {
 		st := Warn

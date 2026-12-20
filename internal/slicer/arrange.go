@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,7 +18,7 @@ import (
 // Studio exposes object spacing only for sequential arrangement. Use that clearance
 // in an arrange-only project, then slice its placements with the original presets.
 // No sequential-print settings or reduced head clearances reach the sliced output.
-func arrangeModels(ctx context.Context, st *Studio, req Request, cfgs *Configs, paths map[string]string, filPaths, sources []string, work string) (string, error) {
+func arrangeModels(ctx context.Context, st *Studio, req Request, cfgs *Configs, paths map[string]string, filPaths, colors, sources []string, work string) (string, error) {
 	machine, process := maps.Clone(cfgs.Machine), maps.Clone(cfgs.Process)
 	machine["extruder_clearance_max_radius"] = str(req.PartSpacingMM + .01)
 	process["print_sequence"] = "by object"
@@ -40,6 +41,13 @@ func arrangeModels(ctx context.Context, st *Studio, req Request, cfgs *Configs, 
 		"--arrange", "1", "--orient", orient, "--allow-rotations=0", "--avoid-extrusion-cali-region",
 		"--load-settings", paths["arrange-machine"] + ";" + paths["arrange-process"], "--load-filaments", strings.Join(filPaths, ";"),
 		"--outputdir", work, "--export-3mf", "arranged.3mf",
+	}
+	if len(req.ObjectFilaments) > 0 {
+		ids := make([]string, len(req.ObjectFilaments))
+		for i, id := range req.ObjectFilaments {
+			ids[i] = strconv.Itoa(id)
+		}
+		args = append(args, "--allow-multicolor-oneplate", "--load-filament-ids", strings.Join(ids, ","), "--filament-colour", strings.Join(colors, ";"))
 	}
 	args = append(args, sources...)
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)

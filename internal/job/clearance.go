@@ -34,12 +34,21 @@ var startZones = []rectangle{
 // Startup, travel, retraction, and prime-tower/custom G-code are not object extrusion.
 // Unsupported object motion stays unverified instead of claiming clear space.
 func FirstLayerClearance(gcode []byte) Clearance {
+	out, _ := inspectToolpaths(gcode)
+	return out
+}
+
+// OBJECT_ID corresponds to identify_id in slice_info. Record the 1-based tool
+// during extrusion on every layer. Zero means an unknown or mixed assignment.
+func inspectToolpaths(gcode []byte) (Clearance, map[int]int) {
+	tools := map[int]int{}
+	active, objectID := 0, -1
 	out := Clearance{MarginMM: 1}
 	pos := point{math.NaN(), math.NaN()}
 	e := 0.0
 	relative, relativeE := false, false
 	millimeters, xyPlane, relativeArc := true, true, true
-	layer, object := 0, false
+	layer := 0
 	scanner := bufio.NewScanner(bytes.NewReader(gcode))
 	scanner.Buffer(make([]byte, 4096), 1<<20)
 	for scanner.Scan() {
@@ -48,16 +57,25 @@ func FirstLayerClearance(gcode []byte) Clearance {
 		case strings.HasPrefix(line, "; layer num/total_layer_count:"):
 			n, _, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(line, "; layer num/total_layer_count:")), "/")
 			layer, _ = strconv.Atoi(n)
-			object = false
+			objectID = -1
 		case strings.HasPrefix(line, "; OBJECT_ID:"):
 			id, err := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "; OBJECT_ID:")))
-			object = err == nil && id >= 0
+			objectID = -1
+			if err == nil && id >= 0 {
+				objectID = id
+			}
 		case strings.HasPrefix(line, "; FEATURE: Custom"), strings.HasPrefix(line, "; FEATURE: Prime tower"):
-			object = false
+			objectID = -1
 		}
 		code, _, _ := strings.Cut(line, ";")
 		fields := strings.Fields(code)
 		if len(fields) == 0 {
+			continue
+		}
+		if fields[0][0] == 'T' {
+			if n, err := strconv.Atoi(fields[0][1:]); err == nil && n >= 0 && n < 255 {
+				active = n + 1
+			}
 			continue
 		}
 		switch fields[0] {
@@ -103,7 +121,7 @@ func FirstLayerClearance(gcode []byte) Clearance {
 			v, err := strconv.ParseFloat(f[1:], 64)
 			if err == nil && !math.IsInf(v, 0) && !math.IsNaN(v) {
 				args[f[0]] = v
-			} else if layer == 1 && object && strings.ContainsRune("XYEIJR", rune(f[0])) {
+			} else if layer == 1 && objectID >= 0 && strings.ContainsRune("XYEIJR", rune(f[0])) {
 				out.Reason = "object motion has invalid numeric coordinates"
 			}
 		}
@@ -145,7 +163,15 @@ func FirstLayerClearance(gcode []byte) Clearance {
 			}
 		}
 		arc := fields[0] == "G2" || fields[0] == "G3"
-		if layer == 1 && object && extrusion > 0 && (next != pos || arc) {
+		printing := layer > 0 && objectID >= 0 && extrusion > 0 && (next != pos || arc)
+		if printing {
+			if old, ok := tools[objectID]; ok && old != active {
+				tools[objectID] = 0
+			} else {
+				tools[objectID] = active
+			}
+		}
+		if layer == 1 && printing {
 			out.Extrusions++
 			if !millimeters || (arc && (!xyPlane || !relativeArc)) {
 				out.Reason = "object motion needs millimetres and XY arcs with relative I/J centres"
@@ -165,12 +191,13 @@ func FirstLayerClearance(gcode []byte) Clearance {
 	}
 	if err := scanner.Err(); err != nil {
 		out.Reason = "cannot read all G-code lines"
+		tools = nil
 	}
 	if out.Extrusions == 0 && out.Reason == "" {
 		out.Reason = "no first-layer object extrusions found (layer/OBJECT_ID markers required)"
 	}
 	out.Verified = out.Extrusions > 0 && out.Reason == ""
-	return out
+	return out, tools
 }
 
 func pathHitsZones(a, b point, args map[byte]float64, command string) (bool, error) {

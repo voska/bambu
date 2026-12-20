@@ -21,7 +21,8 @@ type Opts struct {
 	Nozzle       string
 	BedType      string
 	Filaments    []string // "PLA:GFA00:8.1"
-	Presets      int      // number of filament presets in the project (default len(Filaments))
+	Colors       []string
+	Presets      int // number of filament presets in the project (default len(Filaments))
 	CorruptMD5   bool
 	NoGcode      bool
 	NozzleTemp   string
@@ -102,7 +103,11 @@ func Write(t *testing.T, dir, name string, o Opts) string {
 		var g float64
 		_, _ = fmt.Sscanf(strings.ReplaceAll(fl, ":", " "), "%s %s %f", &typ, &id, &g)
 		total += g
-		fmt.Fprintf(&fx, `<filament id="%d" tray_info_idx="%s" type="%s" color="#00AE42" used_m="3.4" used_g="%.2f"/>`, i+1, id, typ, g)
+		color := "#00AE42"
+		if i < len(o.Colors) {
+			color = o.Colors[i]
+		}
+		fmt.Fprintf(&fx, `<filament id="%d" tray_info_idx="%s" type="%s" color="%s" used_m="3.4" used_g="%.2f"/>`, i+1, id, typ, color, g)
 	}
 	objects := o.Objects
 	if len(objects) == 0 {

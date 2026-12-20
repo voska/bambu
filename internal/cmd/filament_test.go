@@ -258,3 +258,46 @@ func TestTwoFilamentSend(t *testing.T) {
 		t.Fatalf("same slot twice: exit %d", code)
 	}
 }
+
+func TestObjectFilamentStrictDryRun(t *testing.T) {
+	h := newHarness(t, nil)
+	f := h.job(testutil.Opts{
+		Objects:   []string{"one.stl", "two.stl"},
+		Filaments: []string{"PLA:GFL99:2", "PLA:GFA01:3"},
+		Colors:    []string{"#FFFFFF", "#FF6A13"},
+		Gcode:     "G90\nM83\nT0\n; layer num/total_layer_count: 1/1\n; OBJECT_ID: 2\nG1 X50 Y50\nG1 X60 Y50 E1\nT1\n; OBJECT_ID: 1\nG1 X70 Y50 E1\n",
+	})
+	send := func(a, b string) int {
+		return h.run("print", "send", f, "--slot", a, "--slot", b, "--dry-run", "--strict", "--json")
+	}
+	if code := send("A4", "A1"); code != 0 {
+		t.Fatalf("exit %d: %s %s", code, h.stdout.String(), h.stderr.String())
+	}
+	var r sendResult
+	h.json(&r)
+	var checked []int
+	for _, g := range r.Preflight.Gates {
+		if g.Gate == "filament_color" && g.Status == "PASS" {
+			checked = append(checked, g.Filament)
+		}
+	}
+	if !reflect.DeepEqual(checked, []int{1, 2}) || r.Sent {
+		t.Fatalf("checked colours %v, sent=%v", checked, r.Sent)
+	}
+	if code := send("A1", "A4"); code != errfmt.ExitGate || !strings.Contains(h.stdout.String(), "filament_color") {
+		t.Fatalf("swapped PLA slots: exit %d: %s", code, h.stdout.String())
+	}
+	if code := send("A4", "A2"); code != errfmt.ExitGate || !strings.Contains(h.stdout.String(), "slot A2") {
+		t.Fatalf("empty second slot: exit %d: %s", code, h.stdout.String())
+	}
+	if len(h.conn.Commands) != 0 {
+		t.Fatal("dry run published")
+	}
+	h.conn.OnCommand = func(f *testutil.FakeConn, _ string, _ map[string]any) map[string]any {
+		f.Set("gcode_state", "PREPARE")
+		return map[string]any{"command": "project_file", "result": "SUCCESS"}
+	}
+	if code := h.run("print", "send", f, "--slot", "A1", "--slot", "A4", "--confirm"); code != 0 || !strings.Contains(h.stderr.String(), "WARN filament_color") {
+		t.Fatalf("missing non-strict warning: exit %d: %s", code, h.stderr.String())
+	}
+}
