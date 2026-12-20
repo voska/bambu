@@ -179,14 +179,17 @@ Slice separate models on one plate using Bambu Studio and a recipe. Studio arran
 | flag | type | default | help |
 |---|---|---|---|
 | `--recipe, -r` | string |  | Recipe name (see: bambu recipe list). (required) |
-| `--filament, -f` | []string |  | Filament preset to use instead of the recipe's (e.g. "Generic PLA", "Bambu PLA Matte"). Repeat once per filament, in print order, for a multi-colour job. |
+| `--filament, -f` | []string |  | Filament preset to use instead of the recipe's (e.g. "Generic PLA", "Bambu PLA Matte"). Repeat once per filament in project order. |
 | `--color` | []string |  | Spool colour per --filament, same order (e.g. FFFFFF). Required with two or more filaments: Bambu Studio sizes the purge between them from the colours. |
+| `--object-filament` | []int |  | One 1-based --filament index per input model, e.g. 1,1,2. Mutually exclusive with --filament-change-z. |
 | `--filament-change-z` | []float64 |  | The next --filament starts on the first layer above Z mm (the top of the previous filament's last layer); the AMS swaps automatically. Once per filament after the first. |
-| `--set, -s` | []string |  | Override a Bambu Studio setting: key=value (repeatable). |
+| `--set, -s` | []string |  | Override a Bambu Studio setting: key=value (repeatable; comma-separated batches and JSON lists supported). |
 | `--name, -n` | string |  | Output base name (default <model>-<recipe>). |
 | `--out, -o` | string |  | Output directory (default: config output_dir, else current dir). |
-| `--part-spacing` | float64 | 3 | Minimum spacing between batch objects in mm; must be finite and at least 3. |
+| `--part-spacing` | float64 | 3 | Minimum spacing between objects in a batch, in mm (at least 3). |
 | `--auto-orient` | bool |  | Let the slicer re-orient the model (default: keep the model's orientation). |
+| `--slot` | string |  | Record the intended AMS slot in the summary; send still requires --slot. |
+| `--strict` | bool |  | Require a plate preview and reject slicer warnings before publishing outputs. |
 
 ### `bambu slicer info`
 
