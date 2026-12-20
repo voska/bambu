@@ -7,6 +7,7 @@ JSON field names and exit codes are part of the public API.
 ## [Unreleased]
 
 ### Added
+- `slice --object-filament=1,1,2` assigns one filament per input model in a batch. The summary includes `object_filaments` in input order. For these jobs, preflight checks the colour of each mapped AMS slot and fails on missing or mismatched colours with `--strict`.
 - `slice --set nozzle_volume_type="High Flow"` slices for a high-flow nozzle. Stock machine presets omit the key, and Bambu Studio's CLI slices for a Standard nozzle unless it is passed as `--nozzle-volume-type`, so `slice` now does both. The saved project and summary settings record the requested type. Without the override the Studio invocation is unchanged.
 - A slicer regression test checks that with supports off, `slice` reports Studio's empty plate error (`-50`) after one call.
 - Multi-model `slice` keeps separate objects and stored orientation, using Studio's arrange with `--part-spacing` (default/minimum 3 mm). Batches must fit on one plate. Summaries add `models` and `part_spacing_mm`; `model` remains the first input.

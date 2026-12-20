@@ -208,6 +208,7 @@ if [ -n "$FAKE_FAIL" ]; then
   echo "sparse_infill_pattern: grid doesn't work at 100% density" >&2
   exit 238
 fi
+if [ "$name" = arranged.3mf ] && [ -n "$FAKE_ARGS" ]; then cp "$FAKE_ARGS" "$FAKE_ARGS.arrange"; fi
 cp "$FAKE_3MF" "$out/$name"
 if [ -n "$FAKE_RESULT" ]; then cp "$FAKE_RESULT" "$out/result.json"; exit 0; fi
 echo '{"return_code": 0, "error_string": "Success.", "sliced_plates": [{"warning_message": ""}]}' > "$out/result.json"

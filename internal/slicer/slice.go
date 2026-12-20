@@ -43,22 +43,23 @@ var CLIErrors = map[int]string{
 
 // Request is one slice job.
 type Request struct {
-	Models        []string
-	PartSpacingMM float64
-	Recipe        recipe.Recipe
-	MachinePreset string    // e.g. "Bambu Lab X1 Carbon 0.4 nozzle"
-	Plate         string    // installed plate id, e.g. "textured_plate"
-	Filaments     []string  // filament presets in print order (default: the recipe's)
-	Colors        []string  // spool colour per filament (RRGGBB); Studio sizes the purge between filaments from them
-	ChangeZs      []float64 // filament n+1 starts on the first layer above ChangeZs[n-1]
-	Sets          []string  // key=value overrides
-	Name          string    // output base name
-	OutDir        string    // where the .gcode.3mf/.png/.summary.json go
-	WorkDir       string    // scratch dir for configs and slicer output
-	AutoOrient    bool
-	StepPython    string // interpreter with CadQuery for STEP input (default python3)
-	SuggestedSlot string
-	Strict        bool // require a preview and reject slicer warnings before publishing outputs
+	Models          []string
+	PartSpacingMM   float64
+	Recipe          recipe.Recipe
+	MachinePreset   string    // e.g. "Bambu Lab X1 Carbon 0.4 nozzle"
+	Plate           string    // installed plate id, e.g. "textured_plate"
+	Filaments       []string  // filament presets in project order (default: the recipe's)
+	Colors          []string  // spool colour per filament (RRGGBB); Studio sizes the purge between filaments from them
+	ObjectFilaments []int     // 1-based filament index per input model
+	ChangeZs        []float64 // filament n+1 starts on the first layer above ChangeZs[n-1]
+	Sets            []string  // key=value overrides
+	Name            string    // output base name
+	OutDir          string    // where the .gcode.3mf/.png/.summary.json go
+	WorkDir         string    // scratch dir for configs and slicer output
+	AutoOrient      bool
+	StepPython      string // interpreter with CadQuery for STEP input (default python3)
+	SuggestedSlot   string
+	Strict          bool // require a preview and reject slicer warnings before publishing outputs
 }
 
 // Summary is the slice result (the --json contract).
@@ -77,6 +78,7 @@ type Summary struct {
 	WeightG         float64              `json:"weight_g"`
 	Layers          int                  `json:"layers"`
 	Filaments       []job.Filament       `json:"filaments"`
+	ObjectFilaments []int                `json:"object_filaments,omitempty"`
 	FilamentChanges []job.FilamentChange `json:"filament_changes"`
 	PrimeTower      bool                 `json:"prime_tower"`
 	FilamentPresets []string             `json:"filament_presets"`
@@ -105,7 +107,7 @@ type Object struct {
 // Configs are the flattened configs handed to the CLI.
 type Configs struct {
 	Machine, Process map[string]any
-	Filaments        []map[string]any // one per filament, in print order
+	Filaments        []map[string]any // one per filament, in project order
 	Presets          map[string]string
 	FilamentPresets  []string
 	Applied          map[string]any
@@ -289,7 +291,7 @@ func round3(f float64) float64 { return math.Round(f*1000) / 1000 }
 
 var hexColor = regexp.MustCompile(`^[0-9A-Fa-f]{6}$`)
 
-// presets are the filament presets in print order: the non-empty --filament values, else the recipe's.
+// presets are the filament presets in project order: the non-empty --filament values, else the recipe's.
 func (req Request) presets() []string {
 	var out []string
 	for _, f := range req.Filaments {
@@ -306,7 +308,24 @@ func (req Request) presets() []string {
 // checkFilaments validates the multi-filament part of a request before anything is sliced.
 func checkFilaments(req Request) ([]string, error) {
 	n := len(req.presets())
-	if len(req.ChangeZs) != n-1 {
+	if ids := req.ObjectFilaments; ids != nil {
+		if len(req.ChangeZs) > 0 {
+			return nil, errfmt.New(errfmt.ExitUsage, "--object-filament and --filament-change-z cannot be combined")
+		}
+		if n < 2 || len(ids) != len(req.Models) {
+			return nil, errfmt.New(errfmt.ExitUsage, "--object-filament needs at least two filaments and one index per model (%d models, %d indices)", len(req.Models), len(ids))
+		}
+		used := make([]bool, n)
+		for i, id := range ids {
+			if id < 1 || id > n {
+				return nil, errfmt.New(errfmt.ExitUsage, "--object-filament for model %d must be in 1..%d, got %d", i+1, n, id)
+			}
+			used[id-1] = true
+		}
+		if i := slices.Index(used, false); i >= 0 {
+			return nil, errfmt.New(errfmt.ExitUsage, "--object-filament does not use filament %d", i+1).WithHint("assign each filament or remove unused --filament and --color pairs")
+		}
+	} else if len(req.ChangeZs) != n-1 {
 		return nil, errfmt.New(errfmt.ExitUsage, "%d filament(s) need %d --filament-change-z, got %d", n, n-1, len(req.ChangeZs)).
 			WithHint("pass one --filament per filament in print order, and one --filament-change-z per filament after the first")
 	}
@@ -453,9 +472,27 @@ func Run(ctx context.Context, st *Studio, ix *Index, req Request) (*Summary, err
 			}
 		}
 	}
+	// Studio reports basenames, including step-input.stl for every converted STEP.
+	// Keep repeats of one file together but distinguish different files with the same name.
+	if len(req.ObjectFilaments) > 0 {
+		seen := map[string]string{}
+		for i, src := range sources {
+			base := filepath.Base(src)
+			if prev, ok := seen[base]; ok && prev != src {
+				alias, err := copyModel(src, work)
+				if err != nil {
+					return nil, err
+				}
+				defer func() { _ = os.Remove(alias) }()
+				sources[i] = alias
+			}
+			seen[filepath.Base(sources[i])] = sources[i]
+		}
+	}
+	modelSources := sources
 	arrange := "1"
 	if len(models) > 1 {
-		src, err := arrangeModels(ctx, st, req, cfgs, paths, filPaths, sources, work)
+		src, err := arrangeModels(ctx, st, req, cfgs, paths, filPaths, colors, sources, work)
 		if err != nil {
 			return nil, err
 		}
@@ -557,17 +594,22 @@ func Run(ctx context.Context, st *Studio, ix *Index, req Request) (*Summary, err
 			WithHint("no new slice outputs were published; resolve the warnings and inspect the G-code before printing; log: %s", logPath).
 			WithData("warnings", warnings).WithData("log", logPath)
 	}
-	if err := checkChanges(filepath.Join(work, threemf), tops, logPath); err != nil {
+	j, err := job.Inspect(filepath.Join(work, threemf), 1)
+	if err != nil {
+		if len(req.ObjectFilaments) > 0 {
+			return nil, errfmt.Wrap(errfmt.ExitSliceFailed, err, "cannot verify object assignments in the sliced 3MF")
+		}
 		return nil, err
 	}
-	if len(models) > 1 {
-		arrangedJob, err := job.Inspect(filepath.Join(work, threemf), 1)
-		if err != nil {
+	if len(req.ObjectFilaments) > 0 {
+		if err := checkObjectFilaments(j, modelSources, req.ObjectFilaments, colors); err != nil {
 			return nil, err
 		}
-		if len(arrangedJob.Objects) < len(models) {
-			return nil, errfmt.New(errfmt.ExitSliceFailed, "batch lost objects: %d inputs but only %d plate objects", len(models), len(arrangedJob.Objects)).WithHint("check the slicer log; no outputs published")
-		}
+	} else if err := checkChanges(j, tops, logPath); err != nil {
+		return nil, err
+	}
+	if len(models) > 1 && len(j.Objects) < len(models) {
+		return nil, errfmt.New(errfmt.ExitSliceFailed, "batch lost objects: %d inputs but only %d plate objects", len(models), len(j.Objects)).WithHint("check the slicer log; no outputs published")
 	}
 	png := filepath.Join(out, name+".png")
 	if err := extract(filepath.Join(work, threemf), "Metadata/plate_1.png", png); err != nil {
@@ -580,7 +622,7 @@ func Run(ctx context.Context, st *Studio, ix *Index, req Request) (*Summary, err
 	if err := move(filepath.Join(work, threemf), final); err != nil {
 		return nil, errfmt.Wrap(errfmt.ExitError, err, "move output")
 	}
-	j, err := job.Inspect(final, 1)
+	j, err = job.Inspect(final, 1)
 	if err != nil {
 		return nil, err
 	}
@@ -588,7 +630,7 @@ func Run(ctx context.Context, st *Studio, ix *Index, req Request) (*Summary, err
 		Name: name, Recipe: req.Recipe.Name, Description: req.Recipe.Description, Model: model, Models: models, PartSpacingMM: req.PartSpacingMM,
 		Gcode3MF: final, PreviewPNG: png, SummaryJSON: filepath.Join(out, name+".summary.json"),
 		TimeS: j.PredictionS, Time: j.TotalTime, WeightG: j.WeightG, Layers: j.Layers, Filaments: j.Filaments,
-		FilamentChanges: j.FilamentChanges, FilamentPresets: cfgs.FilamentPresets,
+		ObjectFilaments: req.ObjectFilaments, FilamentChanges: j.FilamentChanges, FilamentPresets: cfgs.FilamentPresets,
 		BedType: j.BedType, BedTemp: j.BedTemp, NozzleTemp: j.NozzleTemp, NozzleFirst: j.NozzleTempFirst,
 		Presets: cfgs.Presets, Overrides: cfgs.Applied, Notes: cfgs.Notes, Warnings: warnings, Settings: j.Settings,
 		AutoOrient: req.AutoOrient, SlicerLog: logPath, StudioVersion: st.Version,
@@ -623,13 +665,38 @@ func Run(ctx context.Context, st *Studio, ix *Index, req Request) (*Summary, err
 	return sum, nil
 }
 
+// Studio groups copies of a model together. Compare counts by model and filament,
+// not the order in which objects appear on the plate.
+func checkObjectFilaments(j *job.Job, sources []string, ids []int, colors []string) error {
+	if len(j.Filaments) != len(colors) || len(j.FilamentChanges) == 0 || len(j.ObjectFilaments) != len(ids) {
+		return errfmt.New(errfmt.ExitSliceFailed, "could not verify --object-filament in the sliced G-code").WithHint("use one object per input file and check the slicer log; no outputs published")
+	}
+	for i, f := range j.Filaments {
+		if f.Index != i || !strings.EqualFold(f.Color, colors[i]) {
+			return errfmt.New(errfmt.ExitSliceFailed, "slicer did not preserve filament %d (%s)", i+1, colors[i])
+		}
+	}
+	type assignment struct {
+		name     string
+		filament int
+	}
+	expected := map[assignment]int{}
+	for i, path := range sources {
+		expected[assignment{filepath.Base(path), ids[i]}]++
+	}
+	for i, name := range j.Objects {
+		key := assignment{name, j.ObjectFilaments[i]}
+		expected[key]--
+		if expected[key] < 0 {
+			return errfmt.New(errfmt.ExitSliceFailed, "unexpected object assignment in G-code: %s uses filament %d", name, key.filament).WithHint("check --object-filament and the model names; no outputs published")
+		}
+	}
+	return nil
+}
+
 // checkChanges reads the filament changes back from the sliced G-code. Bambu Studio drops a ToolChange without a word
 // when the plate mode doesn't fit (ToolOrdering.cpp), so the G-code is the only proof the change is there.
-func checkChanges(threemf string, tops []float64, logPath string) error {
-	j, err := job.Inspect(threemf, 1)
-	if err != nil {
-		return err
-	}
+func checkChanges(j *job.Job, tops []float64, logPath string) error {
 	want := make([]job.FilamentChange, len(tops))
 	for i, z := range tops {
 		want[i] = job.FilamentChange{Z: z, Filament: i + 2}
@@ -708,6 +775,24 @@ func or(a, b string) string {
 }
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+func copyModel(src, work string) (string, error) {
+	in, err := os.Open(src) //nolint:gosec // validated model path
+	if err != nil {
+		return "", errfmt.Wrap(errfmt.ExitConfig, err, "read model")
+	}
+	defer func() { _ = in.Close() }()
+	out, err := os.CreateTemp(work, "model-*"+filepath.Ext(src))
+	if err != nil {
+		return "", errfmt.Wrap(errfmt.ExitConfig, err, "create model copy")
+	}
+	_, copyErr := io.Copy(out, in)
+	if err := errors.Join(copyErr, out.Close()); err != nil {
+		_ = os.Remove(out.Name())
+		return "", errfmt.Wrap(errfmt.ExitConfig, err, "copy model")
+	}
+	return out.Name(), nil
+}
 
 func move(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {

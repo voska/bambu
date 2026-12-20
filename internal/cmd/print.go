@@ -291,8 +291,8 @@ func (c *SendCmd) Run(g *Globals, parsed *kong.Context) error {
 		return errfmt.New(errfmt.ExitGate, "preflight failed: %v", pc.result.Failed).WithHint("fix the failed gates (bambu preflight) and retry")
 	}
 	for _, gt := range pc.result.Gates {
-		if gt.OperatorEstimate != nil {
-			g.Out.Hint("WARN filament_amount: %s", gt.Detail)
+		if gt.OperatorEstimate != nil || (gt.Gate == "filament_color" && gt.Status == preflight.Warn) {
+			g.Out.Hint("WARN %s: %s", gt.Gate, gt.Detail)
 		}
 	}
 
