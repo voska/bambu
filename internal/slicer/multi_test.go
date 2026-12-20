@@ -2,6 +2,7 @@ package slicer
 
 import (
 	"context"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -10,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/voska/bambu/internal/errfmt"
+	"github.com/voska/bambu/internal/job"
 	"github.com/voska/bambu/internal/recipe"
 	"github.com/voska/bambu/internal/testutil"
 )
@@ -123,6 +125,39 @@ func TestObjectFilaments(t *testing.T) {
 				t.Fatalf("published %v", files)
 			}
 		})
+	}
+}
+
+func TestObjectFilamentPairCounts(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	models := []string{"parts/one.stl", "parts/two.stl", "parts/three.stl"}
+	colors := []string{"#FFFFFF", "#FF6A13"}
+	for trial := range 100 {
+		sources := []string{models[0], models[0], models[0], models[1]}
+		ids := []int{1, 1, 2, 2}
+		for range rng.IntN(20) {
+			sources = append(sources, models[rng.IntN(len(models))])
+			ids = append(ids, 1+rng.IntN(len(colors)))
+		}
+
+		plate := &job.Job{
+			Filaments:       []job.Filament{{Index: 0, Color: colors[0]}, {Index: 1, Color: colors[1]}},
+			FilamentChanges: []job.FilamentChange{{Layer: 1, Z: 0.2, Filament: 2}},
+		}
+		order := rng.Perm(len(sources))
+		for _, i := range order {
+			plate.Objects = append(plate.Objects, filepath.Base(sources[i]))
+			plate.ObjectFilaments = append(plate.ObjectFilaments, ids[i])
+		}
+		if err := checkObjectFilaments(plate, sources, ids, colors); err != nil {
+			t.Fatalf("trial %d: rejected permutation %v: %v", trial, order, err)
+		}
+
+		// Move one copy to the other filament, keeping every distinct pair present.
+		plate.ObjectFilaments[slices.Index(order, 0)] = 2
+		if err := checkObjectFilaments(plate, sources, ids, colors); err == nil || errfmt.As(err).Code != errfmt.ExitSliceFailed {
+			t.Fatalf("trial %d: changed pair counts, want exit 11, got %v", trial, err)
+		}
 	}
 }
 
