@@ -132,7 +132,7 @@ func TestMonitorSnapshotLayer(t *testing.T) {
 			t.Setenv("PATH", h.dir)
 			conn := &monitorSequenceConn{Conn: h.conn, reports: tc.reports, updates: make(chan struct{})}
 			close(conn.updates)
-			code := Execute([]string{"monitor", "--snapshot-at-layer", "2", "--snapshot-dir", h.dir, "--timeout", "5s", "--json"}, BuildInfo{}, func(g *Globals) {
+			code := Execute([]string{"monitor", "--snapshot-at-layer", "2", "--snapshot-dir", h.dir, "--allow-short-wait", "--timeout", "5s", "--json"}, BuildInfo{}, func(g *Globals) {
 				g.Keyring = h.kr
 				g.Dial = func(context.Context, string, string, string) (printer.Conn, error) { return conn, nil }
 				g.Out.Stdout, g.Out.Stderr = &h.stdout, &h.stderr

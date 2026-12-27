@@ -33,7 +33,7 @@ check "pause without --confirm is refused" "9" "$BIN" print pause
 if command -v ffmpeg >/dev/null; then
   check "camera snapshot"  "0 2" "$BIN" camera snapshot -o "$OUT/snap.jpg" --json
 fi
-check "monitor (10s, read-only)" "0 14" "$BIN" monitor --timeout 10s --start-grace 5s --json
+check "monitor (10s, read-only)" "0 14" "$BIN" monitor --allow-short-wait --timeout 10s --start-grace 5s --json
 
 echo "passed $pass, failed $fail"
 [[ $fail -eq 0 ]]

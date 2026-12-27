@@ -241,7 +241,7 @@ func TestMonitorOutcomes(t *testing.T) {
 			time.Sleep(150 * time.Millisecond)
 			h.conn.Set("gcode_state", final)
 		}()
-		if code := h.run("monitor", "--json", "--timeout", "10s"); code != want {
+		if code := h.run("monitor", "--json", "--allow-short-wait", "--timeout", "10s"); code != want {
 			t.Errorf("%s: exit %d want %d", final, code, want)
 		}
 		lines := strings.Split(strings.TrimSpace(h.stdout.String()), "\n")
@@ -255,7 +255,7 @@ func TestMonitorOutcomes(t *testing.T) {
 
 func TestMonitorTimeout(t *testing.T) {
 	h := newHarness(t, func(m map[string]any) { m["gcode_state"] = "RUNNING" })
-	if code := h.run("monitor", "--timeout", "300ms"); code != errfmt.ExitTimeout {
+	if code := h.run("monitor", "--allow-short-wait", "--timeout", "300ms"); code != errfmt.ExitTimeout {
 		t.Fatalf("want timeout exit, got %d", code)
 	}
 }
