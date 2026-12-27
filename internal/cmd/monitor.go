@@ -23,7 +23,7 @@ type MonitorCmd struct {
 	SnapshotAtLayer int           `name:"snapshot-at-layer" help:"Save one camera frame when this layer is reached (0 = off)."`
 	SnapshotDir     string        `name:"snapshot-dir" default:"." help:"Directory for snapshots." type:"path"`
 	Exec            string        `help:"Shell command run on events (snapshot, error, final) with BAMBU_* env vars."`
-	Timeout         time.Duration `help:"Stop after at least 180s (exit 14 if still active). 0 = no limit."`
+	Timeout         time.Duration `help:"Maximum wait (minimum 180s, 0 = no limit). Exit 14 if still active."`
 	AllowShortWait  bool          `help:"Allow a timeout under 180s for tests."`
 	StartGrace      time.Duration `name:"start-grace" default:"120s" help:"If no job is active, how long to wait for one to start."`
 	Light           bool          `help:"Turn the chamber light on for the snapshot, then restore it."`
