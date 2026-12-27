@@ -133,7 +133,7 @@ func TestPauseStopNeedReadback(t *testing.T) {
 func TestMonitorParityFlags(t *testing.T) {
 	h := newHarness(t, func(m map[string]any) { m["gcode_state"] = "PAUSE" })
 	start := time.Now()
-	if code := h.run("monitor", "--watch", "--interval", "1ms", "--pushall-every", "5ms", "--timeout", "20ms", "--json"); code != errfmt.ExitPrintPaused {
+	if code := h.run("monitor", "--watch", "--interval", "1ms", "--pushall-every", "5ms", "--allow-short-wait", "--timeout", "20ms", "--json"); code != errfmt.ExitPrintPaused {
 		t.Fatalf("continuous monitoring should wait across pause: exit %d %s", code, h.stdout.String())
 	}
 	if time.Since(start) < 10*time.Millisecond {
@@ -146,7 +146,7 @@ func TestMonitorParityFlags(t *testing.T) {
 
 func TestMonitorWatchFailedExit(t *testing.T) {
 	h := newHarness(t, func(m map[string]any) { m["gcode_state"] = "FAILED" })
-	if code := h.run("monitor", "--watch", "--timeout", "10ms", "--json"); code != errfmt.ExitPrintFailed {
+	if code := h.run("monitor", "--watch", "--allow-short-wait", "--timeout", "10ms", "--json"); code != errfmt.ExitPrintFailed {
 		t.Fatalf("FAILED watch reported success: %d %s", code, h.stdout.String())
 	}
 }
@@ -199,7 +199,7 @@ func TestMonitorNotificationsAndFinalData(t *testing.T) {
 	_, _ = fmt.Fprintf(f, "\n[ntfy]\nurl = %q\ntopic = \"printer\"\n", s.URL)
 	_ = f.Close()
 	h.kr[auth.NtfyService+"/token"] = "TEST_TOKEN"
-	if code := h.run("monitor", "--notify", "--json", "--timeout", "5s"); code != 0 {
+	if code := h.run("monitor", "--notify", "--json", "--allow-short-wait", "--timeout", "5s"); code != 0 {
 		t.Fatalf("ntfy failure must not break monitor: %d %s", code, h.stdout.String())
 	}
 	if calls.Load() != 3 || !strings.Contains(h.stderr.String(), "ntfy failed") {

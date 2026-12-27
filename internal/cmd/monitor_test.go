@@ -8,9 +8,36 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/voska/bambu/internal/errfmt"
 	"github.com/voska/bambu/internal/printer"
 )
+
+func FuzzMonitorTimeout(f *testing.F) {
+	for _, d := range []time.Duration{-1, 0, 1, 5 * time.Second, 3*time.Minute - 1, 3 * time.Minute, 210 * time.Second} {
+		f.Add(int64(d))
+	}
+	f.Fuzz(func(t *testing.T, ns int64) {
+		h := newHarness(t, nil)
+		d := time.Duration(ns)
+		code := h.run("monitor", "--start-grace=0s", "--timeout="+d.String(), "--json")
+		if d == 0 || d >= 3*time.Minute {
+			if code != 0 {
+				t.Fatalf("timeout %v on finished job: exit %d, %s", d, code, h.stderr.String())
+			}
+			return
+		}
+		if code != errfmt.ExitUsage {
+			t.Fatalf("timeout %v: want usage error, got exit %d", d, code)
+		}
+		var e struct{ Error errfmt.Error }
+		h.json(&e)
+		if d > 0 && !strings.Contains(e.Error.Hint, "--timeout 210s") {
+			t.Fatalf("missing recommended wait: %+v", e.Error)
+		}
+	})
+}
 
 type monitorSequenceConn struct {
 	printer.Conn
@@ -105,7 +132,7 @@ func TestMonitorSnapshotLayer(t *testing.T) {
 			t.Setenv("PATH", h.dir)
 			conn := &monitorSequenceConn{Conn: h.conn, reports: tc.reports, updates: make(chan struct{})}
 			close(conn.updates)
-			code := Execute([]string{"monitor", "--snapshot-at-layer", "2", "--snapshot-dir", h.dir, "--timeout", "5s", "--json"}, BuildInfo{}, func(g *Globals) {
+			code := Execute([]string{"monitor", "--snapshot-at-layer", "2", "--snapshot-dir", h.dir, "--allow-short-wait", "--timeout", "5s", "--json"}, BuildInfo{}, func(g *Globals) {
 				g.Keyring = h.kr
 				g.Dial = func(context.Context, string, string, string) (printer.Conn, error) { return conn, nil }
 				g.Out.Stdout, g.Out.Stderr = &h.stdout, &h.stderr

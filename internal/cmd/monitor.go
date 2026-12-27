@@ -23,7 +23,8 @@ type MonitorCmd struct {
 	SnapshotAtLayer int           `name:"snapshot-at-layer" help:"Save one camera frame when this layer is reached (0 = off)."`
 	SnapshotDir     string        `name:"snapshot-dir" default:"." help:"Directory for snapshots." type:"path"`
 	Exec            string        `help:"Shell command run on events (snapshot, error, final) with BAMBU_* env vars."`
-	Timeout         time.Duration `help:"Give up after this long (exit 14 if the job is still active). 0 = no limit."`
+	Timeout         time.Duration `help:"Maximum wait (minimum 180s, 0 = no limit). Exit 14 if still active."`
+	AllowShortWait  bool          `help:"Allow a timeout under 180s for tests."`
 	StartGrace      time.Duration `name:"start-grace" default:"120s" help:"If no job is active, how long to wait for one to start."`
 	Light           bool          `help:"Turn the chamber light on for the snapshot, then restore it."`
 	Notify          bool          `help:"Send error, snapshot and final events to [ntfy] url/topic in config."`
@@ -36,6 +37,10 @@ type MonitorCmd struct {
 func (c *MonitorCmd) Run(g *Globals) error {
 	if c.Interval <= 0 || c.PushallEvery <= 0 || c.Timeout < 0 || c.StartGrace < 0 || c.SnapshotAtLayer < 0 {
 		return errfmt.New(errfmt.ExitUsage, "monitor intervals must be positive; timeout, start-grace and snapshot layer must not be negative")
+	}
+	if c.Timeout > 0 && c.Timeout < 3*time.Minute && !c.AllowShortWait {
+		return errfmt.New(errfmt.ExitUsage, "--timeout must be 0 or at least 180s").
+			WithHint("use --timeout 210s when monitoring a print")
 	}
 	if c.Notify {
 		cfg, err := g.ConfigFile()
